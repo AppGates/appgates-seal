@@ -5,33 +5,62 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Chat öffnen</title>
+<title>App öffnen</title>
 <style>
   :root { --bg: #ffffff; --fg: #1b1b1f; --muted: #5f6368; --accent: #1a73e8; }
   @media (prefers-color-scheme: dark) { :root { --bg: #17181c; --fg: #ececf0; --muted: #a0a4ab; --accent: #8ab4f8; } }
   body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; max-width: 34rem; }
   h1 { font-size: 1.2rem; margin: 0 0 4px; }
   p { margin: 8px 0; color: var(--muted); }
+  code { color: var(--fg); }
   a { display: block; padding: 14px; margin: 16px 0; border-radius: 8px; background: var(--accent); color: var(--bg); font-weight: 600; text-align: center; text-decoration: none; }
   a[hidden] { display: none; }
 </style>
 </head>
 <body>
-<h1>Chat öffnen</h1>
-<p id="status">Diese Seite öffnet eine WhatsApp-Gruppe auf einem Android-Handy. Dazu braucht sie die Kennung der Gruppe im Link.</p>
-<a id="open" hidden>In WhatsApp öffnen</a>
+<h1>App öffnen</h1>
+<p id="status">Diese Seite öffnet eine App auf einem Android-Handy. Dazu braucht sie das Ziel im Link.</p>
+<p id="target"></p>
+<a id="open" hidden>Öffnen</a>
 <script>
-  // Opens one group of WhatsApp and nothing else: a button of a messenger can only open web addresses, and a group has none (T547).
-  // The id stands behind the # and never reaches the server. It is no address: only digits in the shape of a group id are taken, so this page cannot be used to lead somebody elsewhere.
-  const id = /^#wa=(\d{5,20}(?:-\d{5,15})?)$/.exec(location.hash)?.[1];
-  if (id !== undefined) {
-    // WhatsApp takes chats by this extra (its own home screen shortcuts do the same); the browser passes an address on only for a scheme that WhatsApp offers to web pages
-    const address = `intent:0#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=smsto;package=com.whatsapp;S.jid=${encodeURIComponent(`${id}@g.us`)};end`;
-    const open = document.getElementById("open");
-    open.href = address;
-    open.hidden = false;
-    document.getElementById("status").textContent = "WhatsApp sollte sich gleich öffnen. Wenn nicht, tippe auf den Knopf.";
-    location.href = address;
+  // Opens an app of the phone from a web address: a button of a messenger can only open web addresses (T547). The target stands behind the # and never reaches the server.
+  //   #wa=<digits of a group id>          a group of WhatsApp
+  //   #intent=<encoded intent: address>   any app (owner, 2026-12-24: intent addresses only)
+  // It never leads to a web page, because the page for passwords lies beside it: an intent has to name its app, and what a browser could turn into a web address is refused.
+  const refusal = (address) => {
+    const parts = /^intent:([^#]*)#Intent;(.*);end$/.exec(address);
+    if (parts === null) return "kein Intent-Link";
+    const fields = parts[2].split(";").map((field) => [field.slice(0, field.indexOf("=")), field.slice(field.indexOf("=") + 1)]);
+    const values = (name) => fields.filter(([key]) => key === name).map(([, value]) => value);
+    if (fields.some(([key]) => !/^(action|category|type|scheme|package|[SBbcsilfd]\.[\w.%-]+)$/.test(key))) return "nicht erlaubte Angabe";
+    if (/browser_fallback_url/i.test(decodeURIComponent(address))) return "Webseite als Ersatzziel";
+    if (values("package").length !== 1 || !/^\w+(\.\w+)+$/.test(values("package")[0])) return "keine bestimmte App";
+    if (values("scheme").length > 1 || values("scheme").some((scheme) => !/^[a-z][a-z0-9+.-]*$/.test(scheme) || /^(https?|javascript|data|file|content|intent)$/.test(scheme))) return "nicht erlaubtes Schema";
+    return undefined;
+  };
+  const targetOf = (hash) => {
+    const group = /^#wa=(\d{5,20}(?:-\d{5,15})?)$/.exec(hash)?.[1];
+    if (group !== undefined) {
+      // WhatsApp takes chats by this extra (its own home screen shortcuts do the same); the browser passes an address on only for a scheme that the app offers to web pages
+      return `intent:0#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=smsto;package=com.whatsapp;S.jid=${encodeURIComponent(`${group}@g.us`)};end`;
+    }
+    return hash.startsWith("#intent=") ? decodeURIComponent(hash.slice("#intent=".length)) : undefined;
+  };
+  const show = (id, text) => { document.getElementById(id).textContent = text; };
+  try {
+    const address = targetOf(location.hash);
+    const refused = address === undefined ? undefined : refusal(address);
+    if (refused !== undefined) show("status", `Dieser Link wird nicht geöffnet: ${refused}.`);
+    else if (address !== undefined) {
+      show("status", "Die App sollte sich gleich öffnen. Wenn nicht, tippe auf den Knopf.");
+      show("target", `Ziel: ${/;package=([\w.]+)/.exec(address)[1]}`);
+      const open = document.getElementById("open");
+      open.href = address;
+      open.hidden = false;
+      location.href = address;
+    }
+  } catch {
+    show("status", "Dieser Link ist nicht lesbar."); // a broken encoding
   }
 </script>
 </body>
