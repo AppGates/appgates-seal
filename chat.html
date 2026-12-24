@@ -42,7 +42,8 @@
     const group = /^#wa=(\d{5,20}(?:-\d{5,15})?)$/.exec(hash)?.[1];
     if (group !== undefined) {
       // WhatsApp takes chats by this extra (its own home screen shortcuts do the same); the browser passes an address on only for a scheme that the app offers to web pages
-      return `intent:0#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=smsto;package=com.whatsapp;S.jid=${encodeURIComponent(`${group}@g.us`)};end`;
+      // the number changes: Android takes two calls with the same address for one and only brings up the chat that was open last (seen 2026-12-24)
+      return `intent:${Date.now() % 1000000}#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=smsto;package=com.whatsapp;S.jid=${encodeURIComponent(`${group}@g.us`)};end`;
     }
     return hash.startsWith("#intent=") ? decodeURIComponent(hash.slice("#intent=".length)) : undefined;
   };
