@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Chat öffnen</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1b1f; --muted: #5f6368; --accent: #1a73e8; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #17181c; --fg: #ececf0; --muted: #a0a4ab; --accent: #8ab4f8; } }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif; max-width: 34rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 4px; }
+  p { margin: 8px 0; color: var(--muted); }
+  a { display: block; padding: 14px; margin: 16px 0; border-radius: 8px; background: var(--accent); color: var(--bg); font-weight: 600; text-align: center; text-decoration: none; }
+  a[hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Chat öffnen</h1>
+<p id="status">Diese Seite öffnet eine WhatsApp-Gruppe auf einem Android-Handy. Dazu braucht sie die Kennung der Gruppe im Link.</p>
+<a id="open" hidden>In WhatsApp öffnen</a>
+<script>
+  // Opens one group of WhatsApp and nothing else: a button of a messenger can only open web addresses, and a group has none (T547).
+  // The id stands behind the # and never reaches the server. It is no address: only digits in the shape of a group id are taken, so this page cannot be used to lead somebody elsewhere.
+  const id = /^#wa=(\d{5,20}(?:-\d{5,15})?)$/.exec(location.hash)?.[1];
+  if (id !== undefined) {
+    // WhatsApp takes chats by this extra (its own home screen shortcuts do the same); the browser passes an address on only for a scheme that WhatsApp offers to web pages
+    const address = `intent:0#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=smsto;package=com.whatsapp;S.jid=${encodeURIComponent(`${id}@g.us`)};end`;
+    const open = document.getElementById("open");
+    open.href = address;
+    open.hidden = false;
+    document.getElementById("status").textContent = "WhatsApp sollte sich gleich öffnen. Wenn nicht, tippe auf den Knopf.";
+    location.href = address;
+  }
+</script>
+</body>
+</html>
