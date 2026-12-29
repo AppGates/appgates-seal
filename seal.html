@@ -33,6 +33,11 @@
 <p id="purpose" hidden></p>
 <p>Name: <code id="name">-</code> · Schlüssel-Fingerabdruck: <code id="fingerprint">-</code></p>
 <p>Vergleiche den Fingerabdruck mit dem in der Nachricht des Bots. Der Wert wird in diesem Browser verschlüsselt und verlässt ihn nur verschlüsselt.</p>
+<form id="form" autocomplete="off">
+<div id="account" hidden>
+  <input id="username" type="text" autocomplete="off" aria-label="Konto" readonly>
+  <p>Der Passwort-Manager dieses Geräts darf das Passwort unter diesem Namen speichern und vorschlagen.</p>
+</div>
 <input id="nameInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="Name, z. B. MAIL_PASSWORD" hidden>
 <div class="field">
   <input id="value" type="password" autocomplete="off" placeholder="Wert">
@@ -48,7 +53,8 @@
   <label id="placeSession" hidden><input type="radio" name="place" value="session">Für die Sitzung (bis zum Abmelden)</label>
   <label id="placePermanent" hidden><input type="radio" name="place" value="permanent">Dauerhaft</label>
 </fieldset>
-<button id="send">Verschlüsseln</button>
+<button id="send" type="submit">Verschlüsseln</button>
+</form>
 <section id="totp" hidden>
   <p>Diese Seite erzeugt das Geheimnis für deine Authenticator-App auf diesem Gerät. Es verlässt die Seite nur verschlüsselt, an den Bot.</p>
   <button id="totpMake">Geheimnis erzeugen</button>
@@ -149,7 +155,7 @@ const config = (() => {
   const query = new URLSearchParams(location.search);
   const embedded = document.getElementById("config");
   const file = embedded && embedded.textContent.trim() ? JSON.parse(embedded.textContent) : {};
-  return { name: normalizeName(query.get("n") || file.n || ""), key: query.get("k") || file.k || "", request: query.get("r") || "", purpose: query.get("p") || "", places: offeredPlaces(query.get("o")), visible: query.get("v") === "1" };
+  return { name: normalizeName(query.get("n") || file.n || ""), key: query.get("k") || file.k || "", request: query.get("r") || "", purpose: query.get("p") || "", places: offeredPlaces(query.get("o")), visible: query.get("v") === "1", saveAs: query.get("u") || "" };
 })();
 const element = (id) => document.getElementById(id);
 const say = (text, kind) => { element("status").textContent = text; element("status").className = kind || ""; };
@@ -184,6 +190,17 @@ if (config.visible) {
   element("reveal").addEventListener("click", () => setRevealed(element("value").type === "password"));
   document.addEventListener("visibilitychange", () => { if (document.hidden) setRevealed(false); });
 }
+// a password that the request allows to be saved (u=<the name it is saved under>, T192): the page looks like a sign-in form to the password manager of the device; any other value
+// (a master key, a code) keeps the fields that tell the password manager to stay away
+const mayBeSaved = config.saveAs !== "" && !config.visible;
+if (mayBeSaved) {
+  element("form").autocomplete = "on";
+  element("username").autocomplete = "username";
+  element("username").value = config.saveAs;
+  element("value").autocomplete = "current-password";
+  element("value").placeholder = "Passwort";
+  element("account").hidden = false;
+}
 if (config.key) fingerprint(config.key).then((value) => { element("fingerprint").textContent = value; }, () => say("Der Schlüssel im Link ist ungültig.", "bad"));
 else say("Der Link enthält keinen Schlüssel: öffne ihn noch einmal aus der Nachricht des Bots.", "bad");
 
@@ -195,7 +212,9 @@ if (inTelegram) {
   script.onload = () => window.Telegram.WebApp.ready();
   document.head.appendChild(script);
 }
-element("send").addEventListener("click", async () => {
+// the fields have no name on purpose: should the browser ever send the form by itself, no value is in the address
+element("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
   const value = element("value").value;
   const name = config.name || normalizeName(element("nameInput").value);
   if (!name || !config.key || !value) return say("Name (Buchstaben, Ziffern, _), Schlüssel und Wert werden gebraucht.", "bad");
@@ -212,18 +231,25 @@ element("send").addEventListener("click", async () => {
     if (inTelegram && window.Telegram && window.Telegram.WebApp) {
       const data = answerOf(config.request, sealed);
       if (!fitsTelegram(data)) return say("Zu lang für Telegram (höchstens 4096 Bytes): kürze den Wert oder den Hinweis.", "bad");
-      element("value").value = "";
-      element("hint").value = "";
+      const empty = () => { element("value").value = ""; element("hint").value = ""; };
       if (!config.visible) setRevealed(false);
+      // the password manager saves what stands in the field when the page closes: only for a password that may be saved the field is emptied after sending (sendData closes the page)
+      if (!mayBeSaved) empty();
       window.Telegram.WebApp.sendData(data);
+      if (mayBeSaved) setTimeout(empty, 1000);
       return say("Gesendet.", "ok");
+    }
+    // in a browser the password manager is asked directly, where it can be
+    let saveProblem = "";
+    if (mayBeSaved && window.PasswordCredential) {
+      try { await navigator.credentials.store(new PasswordCredential({ id: config.saveAs, password: value })); } catch (error) { saveProblem = " Der Passwort-Manager hat das Passwort nicht gespeichert: " + error.message; }
     }
     element("value").value = "";
     if (!config.visible) setRevealed(false);
     element("result").value = "/setenv " + name + " enc:" + sealed;
     element("result").hidden = false;
     element("copy").hidden = false;
-    say("Kopiere den Text und sende ihn an den Bot.", "ok");
+    say("Kopiere den Text und sende ihn an den Bot." + saveProblem, "ok");
   } catch (error) {
     say("Verschlüsseln fehlgeschlagen: " + error.message, "bad");
   }
